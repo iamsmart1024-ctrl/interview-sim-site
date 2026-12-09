@@ -308,7 +308,9 @@ async function loadRecord() {
   const { record } = await api('/record');
   const el = $('#rec');
   if (!el) return;
-  const aiTxt = { none: '', running: '<span class="badge">Claude가 생기부를 정밀 분석 중…</span>', done: '<span class="badge gold">Claude 정밀 분석 완료</span>', error: '<span class="badge">정밀 분석 실패 — 로컬 분석 사용</span>' };
+  const why = record?.ai_error ? ` (${esc(record.ai_error)})` : '';
+  const aiTxt = { none: CLOUD && record?.ai_error ? `<span class="badge">정밀 분석 안 함${why}</span>` : '', running: '<span class="badge">Claude가 생기부를 정밀 분석 중…</span>', done: '<span class="badge gold">Claude 정밀 분석 완료</span>',
+    error: CLOUD ? `<span class="badge">정밀 분석 실패${why}</span><br>생기부 내용 없이 대학·학과 기출 질문 위주로 면접합니다. PDF를 다시 올리면 다시 분석해요.` : '<span class="badge">정밀 분석 실패 — 로컬 분석 사용</span>' };
   el.innerHTML = `
     ${record ? `<div class="row between" style="margin-bottom:12px"><div><b>${esc(record.filename)}</b> <span class="muted small">· ${record.pages}쪽</span></div><button class="btn danger sm" id="rdel">삭제</button></div>
       ${!record.local ? `<p class="small muted" style="line-height:1.7">Claude가 찾은 활동: ${record.ai?.activities?.length || 0}개 ${aiTxt[record.ai_status] || ''}</p>` : ''}
