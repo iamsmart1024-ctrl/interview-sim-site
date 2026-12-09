@@ -114,6 +114,13 @@ export async function resolveVoice(key, avoid = []) {
   return { voice: alt, found: false, name: alt ? alt.name : '' };
 }
 
+/** iPad·iPhone Safari는 첫 음성을 사용자 터치 안에서 내야 이후 음성이 나온다. 버튼 클릭 때 부른다. */
+export function primeSpeech() {
+  if (!synth) return;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'ko-KR'; synth.speak(u); } catch {}
+  loadVoices();
+}
+
 /** 지금 나오는 브라우저 음성을 멈춘다. */
 export function stopEdge() { try { synth && synth.cancel(); } catch {} }
 
@@ -122,12 +129,12 @@ export function stopEdge() { try { synth && synth.cancel(); } catch {} }
  * speechSynthesis는 음량을 줄 수 없어서, 말하는 동안 0.3~0.8 사이로 빠르게 흔들고
  * 단어 경계(onboundary)마다 순간적으로 크게 올려 입모양을 흉내 낸다.
  */
-export async function speakEdge(text, voice, { onLevel, signal } = {}) {
+export async function speakEdge(text, voice, { onLevel, signal, pitch = 1.0 } = {}) {
   if (!synth) throw new Error('이 브라우저는 음성 합성을 지원하지 않습니다.');
   let v = voice;
   if (typeof voice === 'string') v = (await resolveVoice(voice)).voice;
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'ko-KR'; u.rate = 1.0; u.pitch = 1.0;
+  u.lang = 'ko-KR'; u.rate = 1.0; u.pitch = pitch;
   if (v) u.voice = v;
   liveUtterances.add(u);
   return new Promise((resolve, reject) => {

@@ -1,5 +1,5 @@
 import { api, esc, CLOUD } from './api.js';
-import { audioContext, fetchSpeech, playSpeech, resolveVoice, speakEdge, stopEdge } from './audio.js';
+import { audioContext, fetchSpeech, playSpeech, primeSpeech, resolveVoice, speakEdge, stopEdge } from './audio.js';
 import { Listener, sttSupported } from './speech.js';
 import { renderAdmin } from './admin.js';
 
@@ -48,7 +48,9 @@ async function interviewerVoices(cfg) {
     if (c.engine === 'edge') {
       const r = await resolveVoice(c.voice, used); // 못 찾으면 아직 안 쓴 다른 ko-KR 음성으로 대체
       if (r.name) used.push(r.name);
-      out[n] = { engine: 'edge', key: c.voice, voice: r.voice, found: r.found, name: r.name };
+      // 패드처럼 한국어 음성이 하나뿐이면 면접관 2·3이 같은 목소리가 되므로 높낮이로 구분
+      const same = out[2] && out[2].name && out[2].name === r.name;
+      out[n] = { engine: 'edge', key: c.voice, voice: r.voice, found: r.found, name: r.name, pitch: same ? 0.85 : (n === 2 && !r.found ? 1.15 : 1.0) };
     } else out[n] = { engine: 'qwen' };
   }
   return out;
@@ -56,7 +58,7 @@ async function interviewerVoices(cfg) {
 /** 면접관 번호에 맞는 엔진으로 말하기: qwen → 서버 WAV(내 목소리), edge → 브라우저 음성 */
 function speakAs(voices, speaker, text, opts = {}) {
   const v = voices && voices[speaker];
-  if (v && v.engine === 'edge') return speakEdge(text, v.voice || v.key, { onLevel: opts.onLevel, signal: opts.signal });
+  if (v && v.engine === 'edge') return speakEdge(text, v.voice || v.key, { onLevel: opts.onLevel, signal: opts.signal, pitch: v.pitch || 1.0 });
   return playSpeech(text, opts).catch(async (e) => {
     if (opts.signal?.aborted) throw e;
     // 내 목소리 파일이 없는 문장(클라우드) → 브라우저 한국어 음성으로 대신 말한다
@@ -466,6 +468,7 @@ async function renderInterview(cardId) {
   await new Promise((r) => { $('#enter').onclick = r; });
   if (aborted) return;
   audioContext(); // 사용자 클릭으로 오디오 잠금 해제
+  primeSpeech(); // iPad Safari: 브라우저 음성도 이 클릭에서 깨워 둔다
 
   let iv;
   try { iv = await api('/interviews', { method: 'POST', body: { card_id: Number(cardId) } }); }
@@ -551,20 +554,28 @@ async function renderInterview(cardId) {
 
   // 3) 질의응답 루프
   let q = await firstQ.catch((e) => { toast(e.message); return null; });
+  let turnNo = 0, lastFiller = -9, lastFillerText = '';
   while (q && !aborted) {
-    await sleep(350);
+    await sleep(120);
     await say(q.speaker, q.text);
     if (q.end || aborted) break;
     const timeout = remain() <= 0;
-    const ans = timeout ? { text: '', duration: 0 } : await hear({ silenceMs: 2800, maxWaitMs: 25000, maxMs: Math.max(5000, remain() * 1000) });
+    const ans = timeout ? { text: '', duration: 0 } : await hear({ silenceMs: 2200, maxWaitMs: 25000, maxMs: Math.max(5000, remain() * 1000) });
     if (aborted) return;
     const next = api(`/interviews/${iv.id}/answer`, { method: 'POST', body: { text: ans.text, duration: ans.duration, timeout: timeout || remain() <= 0 } });
-    // AI 모드에서는 생성 대기 동안 짧은 맞장구로 공백을 메움
-    if (iv.mode === 'ai' && ans.text && Math.random() < 0.7) {
-      const f = iv.lines.fillers[Math.floor(Math.random() * iv.lines.fillers.length)];
-      await say(q.speaker, f);
+    // 맞장구는 다음 질문이 1.8초 안에 안 올 때만, 그리고 최소 3턴에 한 번 이하로 (같은 말 연속 금지)
+    turnNo++;
+    const res = next.catch((e) => { toast(e.message); return null; });
+    if (iv.mode === 'ai' && ans.text && turnNo - lastFiller >= 3) {
+      const late = await Promise.race([res.then(() => false), sleep(1800).then(() => true)]);
+      if (late && !aborted) {
+        const pool = iv.lines.fillers.filter((f) => f !== lastFillerText);
+        lastFillerText = pool[Math.floor(Math.random() * pool.length)];
+        lastFiller = turnNo;
+        await say(q.speaker, lastFillerText);
+      }
     }
-    q = await next.catch((e) => { toast(e.message); return null; });
+    q = await res;
   }
   if (aborted) return;
   clearInterval(timerH);
