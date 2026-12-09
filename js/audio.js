@@ -9,12 +9,14 @@ export function audioContext() {
   return ctx;
 }
 
-export async function fetchSpeech(text) {
-  if (bufferCache.has(text)) return bufferCache.get(text);
+// speaker 1 = 내 목소리 파일, 2·3 = 서버가 타입캐스트로 만든 음성
+export async function fetchSpeech(text, speaker = 1) {
+  const key = `${speaker}|${text}`;
+  if (bufferCache.has(key)) return bufferCache.get(key);
   const p = (async () => {
     const res = await rawFetch('/tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, speaker }),
     });
     if (!res.ok) {
       let msg = '음성 생성 실패';
@@ -24,8 +26,8 @@ export async function fetchSpeech(text) {
     const arr = await res.arrayBuffer();
     return await audioContext().decodeAudioData(arr);
   })();
-  bufferCache.set(text, p);
-  p.catch(() => bufferCache.delete(text));
+  bufferCache.set(key, p);
+  p.catch(() => bufferCache.delete(key));
   return p;
 }
 
@@ -33,8 +35,8 @@ export async function fetchSpeech(text) {
  * 재생. onLevel(0~1)로 실시간 음량을 넘긴다.
  * opts.muffled: 문 너머에서 들리는 소리처럼 저역 통과 필터
  */
-export async function playSpeech(text, { onLevel, muffled = false, signal } = {}) {
-  const buf = await fetchSpeech(text);
+export async function playSpeech(text, { onLevel, muffled = false, signal, speaker = 1 } = {}) {
+  const buf = await fetchSpeech(text, speaker);
   const ac = audioContext();
   const src = ac.createBufferSource();
   src.buffer = buf;
