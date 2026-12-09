@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>면접실 — 생기부 면접 실전 연습</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="importmap">
+    { "imports": {
+        "three": "./vendor/three/three.module.min.js",
+        "three/addons/": "./vendor/three/addons/"
+    } }
+  </script>
+</head>
+<body>
+  <header id="topbar" class="topbar hidden">
+    <a class="brand" href="#/home"><span class="brand-mark">面</span> 면접실</a>
+    <nav>
+      <a href="#/home">홈</a>
+      <a href="#/setup">지원 카드 · 생기부</a>
+      <a href="#/history">면접 기록</a>
+      <a href="#/voice">목소리 테스트</a>
+    </nav>
+    <div class="top-right">
+      <span id="chip-tts" class="chip">음성 확인 중</span>
+      <span id="chip-ai" class="chip">AI 확인 중</span>
+      <span id="me-name" class="me"></span>
+      <button id="btn-logout" class="btn ghost sm">로그아웃</button>
+    </div>
+  </header>
+  <main id="view"></main>
+  <div id="toast" class="toast hidden"></div>
+  <script src="config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
