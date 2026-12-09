@@ -1,6 +1,7 @@
 import { api, esc, CLOUD } from './api.js';
 import { audioContext, fetchSpeech, playSpeech, resolveVoice, speakEdge, stopEdge } from './audio.js';
 import { Listener, sttSupported } from './speech.js';
+import { renderAdmin } from './admin.js';
 
 const view = document.getElementById('view');
 const topbar = document.getElementById('topbar');
@@ -73,7 +74,19 @@ async function universities() {
 const routes = {
   login: renderLogin, signup: renderSignup, home: renderHome, setup: renderSetup, select: renderSelect,
   interview: renderInterview, report: renderReport, history: renderHistory, voice: renderVoice,
+  tickets: renderTickets, admin: () => renderAdmin(view, { toast, me: state.me }),
 };
+
+// 티켓 표시 (클라우드에서만. 관리자는 무제한)
+function showTickets() {
+  const me = state.me; if (!me) return;
+  const on = CLOUD && me.tickets !== undefined;
+  $('#chip-tickets').classList.toggle('hidden', !on);
+  $('#nav-tickets').classList.toggle('hidden', !on);
+  $('#nav-admin').classList.toggle('hidden', !me.is_admin);
+  if (on) { const t = $('#chip-tickets'); t.textContent = me.is_admin ? '🎟 관리자' : `🎟 티켓 ${me.tickets}장`; t.className = 'chip ' + (me.is_admin || me.tickets > 0 ? 'ok' : 'warn'); }
+}
+async function refreshMe() { try { state.me = (await api('/me')).user; showTickets(); } catch {} }
 
 async function router() {
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
@@ -86,6 +99,8 @@ async function router() {
   topbar.classList.toggle('hidden', isAuth || name === 'interview');
   if (state.me) {
     $('#me-name').textContent = state.me.name + ' 님';
+    showTickets();
+    if (CLOUD && !isAuth) refreshMe();
     $$('.topbar nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#/' + name));
     refreshStatus();
   }
@@ -308,7 +323,7 @@ async function loadRecord() {
     if (!f) return;
     const fd = new FormData(); fd.append('file', f);
     drop.innerHTML = '<div class="loading"><div class="spinner"></div>생기부를 읽는 중…</div>';
-    try { const r = await api('/record', { method: 'POST', form: fd }); toast(`${r.pages}쪽 읽기 완료`); }
+    try { const r = await api('/record', { method: 'POST', form: fd }); toast(r.notice || `${r.pages}쪽 읽기 완료`, r.notice ? 6000 : 2600); }
     catch (err) { toast(err.message, 4000); }
     loadRecord();
   };
@@ -318,6 +333,32 @@ async function loadRecord() {
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files[0]); };
   const del = $('#rdel'); if (del) del.onclick = async () => { if (confirm('생기부를 삭제할까요?')) { await api('/record', { method: 'DELETE' }); loadRecord(); } };
   if (record?.ai_status === 'running') { const h = setTimeout(loadRecord, 4000); cleanup = () => clearTimeout(h); }
+}
+
+// ───────────────────────── 티켓 ─────────────────────────
+async function renderTickets() {
+  const t = await api('/tickets');
+  const R = { admin: '관리자 지급', coupon: '쿠폰', interview: '면접 사용', refund: '환불' };
+  view.innerHTML = `
+  <div class="wrap">
+    <h1>내 티켓</h1>
+    <p class="sub">티켓 1장으로 면접 1번(질문·꼬리질문·보고서 포함)을 할 수 있어요. 생기부 분석과 목소리 테스트는 티켓을 쓰지 않아요.</p>
+    <div class="grid2">
+      <div class="panel"><div class="muted small">남은 티켓</div><div style="font-size:44px;font-weight:800">${t.is_admin ? '무제한' : t.tickets + '장'}</div>
+        <p class="small muted">티켓은 관리자에게 받거나 쿠폰 코드로 받을 수 있어요. 면접장에 들어갔다가 시작하지 않고 10분이 지나면 자동으로 돌려받아요.</p></div>
+      <div class="panel"><h3>쿠폰 입력</h3>
+        <form id="cpf" class="row"><input id="cpc" placeholder="예: ABCD-EFGH" style="text-transform:uppercase" autocomplete="off"><button class="btn">받기</button></form></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="panel"><h3>티켓 내역</h3>
+      <table class="simple">${t.ledger.map((l) => `<tr><td class="small">${new Date(l.created_at * 1000).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${R[l.reason] || l.reason}</td>
+        <td style="color:${l.delta > 0 ? 'var(--good)' : 'var(--bad)'}">${l.delta > 0 ? '+' : ''}${l.delta}</td><td>${l.balance}장</td><td class="small muted">${esc(l.note)}</td></tr>`).join('') || '<tr><td class="muted">아직 내역이 없어요</td></tr>'}</table></div>
+  </div>`;
+  $('#cpf').onsubmit = async (e) => {
+    e.preventDefault();
+    try { const r = await api('/coupon', { method: 'POST', body: { code: $('#cpc').value } }); toast(`티켓을 받았어요! 이제 ${r.tickets}장`, 4000); await refreshMe(); renderTickets(); }
+    catch (err) { toast(err.message, 4000); }
+  };
 }
 
 // ───────────────────────── 대비할 학교 선택 ─────────────────────────
@@ -414,6 +455,11 @@ async function renderInterview(cardId) {
     if (p.ready) break;
     await sleep(2000);
   }
+  if (CLOUD && state.me && !state.me.is_admin) {
+    await refreshMe();
+    if (!(state.me.tickets > 0)) { $('#enter').textContent = '티켓이 없어요'; $('#enter').onclick = () => { location.hash = '#/tickets'; }; $('#enter').disabled = false; return; }
+    $('#enter').textContent = `면접장 입장 (티켓 1장 사용 · 남은 ${state.me.tickets}장)`;
+  }
   $('#enter').disabled = false;
   await new Promise((r) => { $('#enter').onclick = r; });
   if (aborted) return;
@@ -421,7 +467,8 @@ async function renderInterview(cardId) {
 
   let iv;
   try { iv = await api('/interviews', { method: 'POST', body: { card_id: Number(cardId) } }); }
-  catch (err) { toast(err.message, 4000); location.hash = '#/select'; return; }
+  catch (err) { toast(err.message, 4000); location.hash = err.message.includes('티켓') ? '#/tickets' : '#/select'; return; }
+  if (CLOUD) refreshMe();
   // 면접관 1 고정 대사(서버에서 이미 생성됨)를 브라우저로 미리 받기 — 내 목소리 면접관일 때만
   if (voices[1].engine === 'qwen') {
     const L = iv.lines;
