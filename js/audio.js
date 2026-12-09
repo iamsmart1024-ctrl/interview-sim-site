@@ -112,7 +112,10 @@ export async function resolveVoice(key, avoid = []) {
   const hit = k && ko.find((v) => nameHas(v, k));
   if (hit) return { voice: hit, found: true, name: hit.name };
   const avoidNames = new Set(avoid.filter(Boolean));
-  const alt = ko.find((v) => !avoidNames.has(v.name)) || ko[0] || null;
+  // 기기 음성 중 고음질(아이패드 '향상됨/고품질', 엣지·크롬 온라인 음성)을 먼저 고른다
+  const score = (v) => (/premium|고품질/i.test(v.name) ? 3 : /enhanced|향상/i.test(v.name) ? 2 : /natural|online|google/i.test(v.name) ? 1 : 0);
+  const ranked = [...ko].sort((a, b) => score(b) - score(a));
+  const alt = ranked.find((v) => !avoidNames.has(v.name)) || ranked[0] || null;
   return { voice: alt, found: false, name: alt ? alt.name : '' };
 }
 

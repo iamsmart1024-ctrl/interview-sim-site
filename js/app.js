@@ -45,14 +45,14 @@ async function interviewerVoices(cfg) {
   const used = [];
   for (const n of [1, 2, 3]) {
     const c = (cfg && cfg[n]) || { engine: 'qwen', voice: '' };
-    if (c.engine === 'edge' || c.engine === 'typecast') {
+    if (c.engine === 'edge' || c.engine === 'server') {
       const r = await resolveVoice(c.voice, used); // 못 찾으면 아직 안 쓴 다른 ko-KR 음성으로 대체
       if (r.name) used.push(r.name);
       // 패드처럼 한국어 음성이 하나뿐이면 면접관 2·3이 같은 목소리가 되므로 높낮이로 구분
       const same = out[2] && out[2].name && out[2].name === r.name;
       out[n] = { engine: 'edge', key: c.voice, voice: r.voice, found: r.found, name: r.name, pitch: same ? 0.85 : (n === 2 && !r.found ? 1.15 : 1.0) };
       // 타입캐스트: 서버가 음성을 만들고, 실패하면 위의 브라우저 음성으로 대신 말한다
-      if (c.engine === 'typecast') out[n] = { ...out[n], engine: 'typecast', found: true, name: '타입캐스트 ' + (state.status?.typecast?.names?.[n] || '') };
+      if (c.engine === 'server') out[n] = { ...out[n], engine: 'server', found: true, name: c.source === 'typecast' ? '타입캐스트 ' + (state.status?.typecast?.names?.[n] || '') : `서버 음성 ${c.voice} (실패 시 기기 음성: ${r.name || '기본'})` };
     } else out[n] = { engine: 'qwen' };
   }
   return out;
@@ -61,9 +61,9 @@ async function interviewerVoices(cfg) {
 function speakAs(voices, speaker, text, opts = {}) {
   const v = voices && voices[speaker];
   if (v && v.engine === 'edge') return speakEdge(text, v.voice || v.key, { onLevel: opts.onLevel, signal: opts.signal, pitch: v.pitch || 1.0 });
-  if (v && v.engine === 'typecast') return playSpeech(text, { ...opts, speaker }).catch((e) => {
+  if (v && v.engine === 'server') return playSpeech(text, { ...opts, speaker }).catch((e) => {
     if (opts.signal?.aborted) throw e;
-    console.warn('타입캐스트 실패 → 브라우저 음성', e.message);
+    console.warn('서버 음성 실패 → 기기 음성', e.message);
     return speakEdge(text, v.voice || v.key, { onLevel: opts.onLevel, signal: opts.signal, pitch: v.pitch || 1.0 });
   });
   return playSpeech(text, opts).catch(async (e) => {
@@ -752,8 +752,8 @@ async function renderVoice() {
   const voices = await interviewerVoices(st?.voices);
   $('#ivvoices').innerHTML = [1, 2, 3].map((n) => {
     const v = voices[n];
-    const desc = v.engine === 'qwen' ? '내 목소리(Qwen3-TTS)' : v.engine === 'typecast' ? esc(v.name) : v.found ? esc(v.name)
-      : `<span style="color:var(--bad)">${esc(v.key)} 없음 → ${v.name ? '대체: ' + esc(v.name) : '기본 음성'} (엣지 브라우저에서 열어 주세요)</span>`;
+    const desc = v.engine === 'qwen' ? '내 목소리(Qwen3-TTS)' : v.engine === 'server' ? esc(v.name) : v.found ? esc(v.name)
+      : `<span style="color:var(--bad)">${esc(v.key)} 없음 → ${v.name ? '대체: ' + esc(v.name) : '기본 음성'} (기기 음성 사용 — 패드는 설정에서 한국어 고음질 음성을 받으면 좋아져요)</span>`;
     return `면접관 ${n}: ${desc}`;
   }).join('<br>');
   $$('[data-iv]').forEach((b) => b.onclick = async () => {
